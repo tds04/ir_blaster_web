@@ -1,0 +1,1837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>IR Remote</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js"></script>
+<style>
+  :root {
+    --bg: #111213;
+    --surface: #1c1d1f;
+    --surface2: #26282b;
+    --border: #32353a;
+    --text: #eeeef0;
+    --muted: #5a5d63;
+    --accent: #e8ff47;
+    --accent-dim: rgba(232,255,71,0.1);
+    --red: #ff4f4f;
+    --red-dim: rgba(255,79,79,0.1);
+    --green: #4fffb0;
+    --green-dim: rgba(79,255,176,0.1);
+    --r: 10px;
+    --r-sm: 6px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Syne', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 20px 16px 60px;
+    max-width: 520px;
+    margin: 0 auto;
+  }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 28px;
+    padding-top: 8px;
+  }
+  .logo {
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    line-height: 1;
+  }
+  .logo em {
+    color: var(--accent);
+    font-style: normal;
+  }
+  .conn-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 5px 10px;
+    transition: all 0.3s;
+  }
+  .conn-badge.ok { color: var(--green); border-color: var(--green); background: var(--green-dim); }
+  .conn-badge.err { color: var(--red); border-color: var(--red); background: var(--red-dim); }
+  .conn-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: currentColor;
+  }
+  .conn-badge.ok .conn-dot { animation: blink 2s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* ── Panel ── */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    margin-bottom: 12px;
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .panel-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .panel-body { padding: 14px 16px; }
+
+  /* ── Config ── */
+  .cfg-toggle {
+    background: none; border: none;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--muted);
+    cursor: pointer; display: flex;
+    align-items: center; gap: 4px;
+    transition: color 0.2s;
+  }
+  .cfg-toggle:hover { color: var(--text); }
+  .cfg-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .cfg-grid .full { grid-column: 1 / -1; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .field input {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--r-sm); color: var(--text);
+    font-family: 'JetBrains Mono', monospace; font-size: 12px;
+    padding: 8px 10px; outline: none;
+    transition: border-color 0.2s;
+  }
+  .field input:focus { border-color: var(--accent); }
+
+  /* ── Buttons ── */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    gap: 6px; border-radius: var(--r-sm);
+    font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 600;
+    padding: 9px 16px; cursor: pointer; border: 1px solid var(--border);
+    background: none; color: var(--muted);
+    transition: all 0.15s; white-space: nowrap;
+  }
+  .btn:hover { color: var(--text); border-color: var(--muted); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #111; }
+  .btn.primary:hover { background: #f5ff7a; }
+  .btn.danger { background: var(--red-dim); border-color: var(--red); color: var(--red); }
+  .btn.success { background: var(--green-dim); border-color: var(--green); color: var(--green); }
+  .btn.full { width: 100%; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-row { display: flex; gap: 8px; }
+
+  /* ── Study ── */
+  .study-status {
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 14px;
+  }
+  .study-pulse {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--muted); flex-shrink: 0;
+    transition: background 0.3s;
+  }
+  .study-pulse.active {
+    background: var(--green);
+    box-shadow: 0 0 12px var(--green);
+    animation: pulse 1s infinite;
+  }
+  @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.3)} }
+  .study-text { font-size: 13px; font-weight: 500; flex: 1; }
+  .study-text.active { color: var(--green); }
+
+  /* ── Capture ── */
+  .capture-box {
+    display: none; margin-top: 14px;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--r-sm); padding: 12px;
+  }
+  .capture-box.show { display: block; }
+  .capture-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--green);
+    margin-bottom: 6px;
+  }
+  .capture-hex {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; color: var(--muted);
+    word-break: break-all; line-height: 1.6;
+    margin-bottom: 10px;
+    max-height: 48px; overflow: hidden;
+  }
+  .capture-save { display: flex; gap: 8px; }
+  .capture-save input {
+    flex: 1; background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--r-sm); color: var(--text);
+    font-family: 'Syne', sans-serif; font-size: 13px;
+    padding: 8px 10px; outline: none;
+    transition: border-color 0.2s;
+  }
+  .capture-save input:focus { border-color: var(--accent); }
+
+  /* ── Devices ── */
+  .device-section { margin-bottom: 12px; }
+  .device-header {
+    display: flex; align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--border);
+  }
+  .device-name { font-size: 14px; font-weight: 700; }
+  .device-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--muted);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .btn-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px; background: var(--border);
+  }
+  .ir-btn {
+    background: var(--surface); border: none;
+    color: var(--text); cursor: pointer;
+    padding: 16px 8px;
+    display: flex; flex-direction: column;
+    align-items: center; gap: 5px;
+    position: relative; transition: background 0.12s;
+  }
+  .ir-btn:hover { background: var(--surface2); }
+  .ir-btn:active { background: var(--accent-dim); }
+  .ir-btn.firing { background: var(--accent-dim); }
+  .ir-btn .ico { font-size: 20px; line-height: 1; }
+  .ir-btn .lbl {
+    font-size: 10px; font-weight: 600;
+    color: var(--muted); text-align: center;
+    max-width: 70px; line-height: 1.2;
+  }
+  .ir-btn .x {
+    position: absolute; top: 5px; right: 7px;
+    font-size: 10px; color: var(--muted);
+    opacity: 0; background: none; border: none;
+    cursor: pointer; transition: opacity 0.15s;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .ir-btn:hover .x { opacity: 1; }
+  .ir-btn .x:hover { color: var(--red); }
+
+  .empty-btns {
+    padding: 20px; text-align: center;
+    color: var(--muted); font-size: 13px;
+  }
+
+  /* ── Add device ── */
+  .add-device-row {
+    display: none; padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    gap: 8px;
+  }
+  .add-device-row.show { display: flex; }
+  .add-device-row input {
+    flex: 1; background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--r-sm); color: var(--text);
+    font-family: 'Syne', sans-serif; font-size: 13px;
+    padding: 8px 10px; outline: none;
+  }
+  .add-device-row input:focus { border-color: var(--accent); }
+
+  /* ── Import/Export ── */
+  .io-row { display: flex; gap: 8px; }
+
+  /* ── Tabs ── */
+  .tab-nav {
+    display: flex; gap: 2px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r); padding: 4px;
+    margin-bottom: 12px;
+  }
+  .tab-btn {
+    flex: 1; padding: 8px 4px; border: none; background: none;
+    color: var(--muted); font-family: 'Syne', sans-serif;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    border-radius: 7px; transition: all 0.15s;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  /* ── Dynamic Remote ── */
+
+  /* Outer page wrapper — centres the remote body */
+  .dr-page {
+    display: flex; flex-direction: column; align-items: center;
+    padding: 8px 0 24px;
+  }
+
+  /* The remote body itself */
+  .dr-remote-body {
+    width: 100%; max-width: 360px;
+    background: linear-gradient(170deg, #1e2124 0%, #161819 100%);
+    border-radius: 36px;
+    border: 1.5px solid #2c2f34;
+    box-shadow:
+      0 24px 64px rgba(0,0,0,0.7),
+      0 2px 0 rgba(255,255,255,0.04) inset,
+      0 -2px 0 rgba(0,0,0,0.4) inset;
+    padding: 28px 20px 36px;
+    display: flex; flex-direction: column; gap: 0;
+  }
+
+  /* Top speaker grille dots */
+  .dr-grille {
+    display: flex; gap: 5px; justify-content: center;
+    margin-bottom: 20px;
+  }
+  .dr-grille-dot {
+    width: 4px; height: 4px; border-radius: 50%;
+    background: #2a2d32;
+  }
+
+  /* Empty state inside remote */
+  .dr-empty-state {
+    text-align: center; padding: 32px 16px;
+    color: var(--muted);
+  }
+  .dr-empty-state .dr-empty-icon { font-size: 32px; margin-bottom: 12px; opacity: 0.25; }
+  .dr-empty-state h3 { font-size: 14px; font-weight: 700; color: var(--text); margin-bottom: 5px; }
+  .dr-empty-state p  { font-size: 12px; line-height: 1.6; }
+
+  /* ── Section zone inside the remote ── */
+  .dr-section {
+    width: 100%;
+    margin-bottom: 0;
+  }
+
+  /* Section label band */
+  .dr-section-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 4px 8px;
+    cursor: pointer; user-select: none;
+  }
+  .dr-section-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: #3a3d44; flex: 1;
+  }
+  .dr-section-chevron {
+    font-size: 8px; color: #2e3138;
+    transition: transform 0.2s; flex-shrink: 0;
+  }
+  .dr-section.collapsed .dr-section-chevron { transform: rotate(-90deg); }
+  .dr-section-del {
+    background: none; border: none; color: #2e3138;
+    cursor: pointer; font-size: 11px; padding: 2px 4px;
+    border-radius: 4px; transition: color 0.15s; flex-shrink: 0;
+    line-height: 1;
+  }
+  .dr-section-head:hover .dr-section-label { color: var(--muted); }
+  .dr-section-head:hover .dr-section-del   { color: var(--muted); }
+  .dr-section-del:hover { color: var(--red) !important; }
+
+  /* Etched divider between sections */
+  .dr-section-divider {
+    width: 100%; height: 1px;
+    background: linear-gradient(90deg, transparent, #22252a 20%, #22252a 80%, transparent);
+    margin: 10px 0 4px;
+  }
+  .dr-section:first-child .dr-section-divider { display: none; }
+
+  .dr-section-body { padding: 4px 0 8px; }
+  .dr-section.collapsed .dr-section-body { display: none; }
+
+  /* Button grid */
+  .dr-btn-grid {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    justify-content: center; align-items: center;
+  }
+
+  /* ── Physical button base ── */
+  .dr-btn {
+    cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 3px;
+    font-family: 'Syne', sans-serif; color: var(--text);
+    position: relative;
+    /* Raised physical look */
+    background: linear-gradient(160deg, #282c30 0%, #1e2124 100%);
+    border: 1px solid #32363c;
+    box-shadow:
+      0 3px 0 #111314,
+      0 4px 8px rgba(0,0,0,0.5),
+      0 1px 0 rgba(255,255,255,0.05) inset;
+    transition: box-shadow 0.08s, transform 0.08s, background 0.1s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .dr-btn:active {
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 #111314, 0 2px 4px rgba(0,0,0,0.4);
+  }
+  .dr-btn.firing {
+    background: var(--accent-dim) !important;
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 12px rgba(232,255,71,0.25), 0 1px 0 #111314 !important;
+  }
+
+  /* Label */
+  .dr-btn .dr-lbl {
+    font-size: 10px; font-weight: 700; text-align: center;
+    line-height: 1.2; pointer-events: none;
+    white-space: normal; word-break: break-word;
+    overflow: hidden; max-width: 90%;
+    color: #a0a4aa;
+  }
+
+  /* Delete X — appears on hover */
+  .dr-btn .dr-del {
+    position: absolute; top: 3px; right: 4px;
+    font-size: 8px; color: transparent; opacity: 0;
+    background: none; border: none; cursor: pointer;
+    font-family: 'JetBrains Mono', monospace; padding: 1px;
+    transition: opacity 0.15s, color 0.1s; line-height: 1;
+  }
+  .dr-btn:hover .dr-del { opacity: 1; color: var(--muted); }
+  .dr-btn .dr-del:hover { color: var(--red) !important; }
+
+  /* ── Shapes ── */
+  .dr-btn.shape-square   { width: 60px; height: 60px; border-radius: 14px; }
+  .dr-btn.shape-round    {
+    width: 54px; height: 54px; border-radius: 50%;
+    background: linear-gradient(145deg, #2a2010 0%, #1a1508 100%);
+    border-color: #4a3e18;
+    box-shadow: 0 3px 0 #0d0b04, 0 4px 10px rgba(0,0,0,0.6), 0 1px 0 rgba(255,200,50,0.06) inset;
+    padding: 6px;
+  }
+  .dr-btn.shape-round .dr-lbl {
+    color: var(--accent); font-size: 9px;
+    white-space: normal; line-height: 1.15; word-break: break-word;
+  }
+  .dr-btn.shape-round:active { box-shadow: 0 1px 0 #0d0b04, 0 2px 4px rgba(0,0,0,0.4); }
+
+  .dr-btn.shape-wide     { width: 136px; height: 48px; border-radius: 12px; }
+  .dr-btn.shape-wide .dr-lbl { font-size: 11px; }
+
+  .dr-btn.shape-pill-tall { width: 48px; height: 76px; border-radius: 24px; }
+
+  .dr-btn.shape-pill-wide { width: 112px; height: 44px; border-radius: 22px; }
+  .dr-btn.shape-pill-wide .dr-lbl { font-size: 11px; }
+
+  .dr-btn.shape-tiny     {
+    width: 44px; height: 44px; border-radius: 10px;
+    background: linear-gradient(145deg, #222426 0%, #1a1c1e 100%);
+    border-color: #2a2d30;
+  }
+  .dr-btn.shape-tiny .dr-lbl { font-size: 9px; color: #5a5d63; }
+
+  .dr-btn.shape-nav      { width: 56px; height: 48px; border-radius: 10px;
+    background: linear-gradient(145deg, #1e2328 0%, #181c20 100%);
+    border-color: #262d34;
+  }
+  .dr-btn.shape-nav .dr-lbl { color: #7a8a9a; }
+
+  .dr-btn.shape-big      {
+    width: 68px; height: 68px; border-radius: 50%;
+    background: linear-gradient(145deg, #1c2535 0%, #131a27 100%);
+    border-color: #2a3a55;
+    box-shadow: 0 3px 0 #0a0e17, 0 4px 10px rgba(0,0,0,0.6), 0 1px 0 rgba(100,160,255,0.06) inset;
+    padding: 8px;
+  }
+  .dr-btn.shape-big .dr-lbl { color: #6a9aee; font-size: 11px; font-weight: 800; white-space: normal; word-break: break-word; }
+  .dr-btn.shape-big:active { box-shadow: 0 1px 0 #0a0e17, 0 2px 4px rgba(0,0,0,0.4); }
+
+  /* Add-button placeholder — looks like an empty button slot */
+  .dr-add-btn-placeholder {
+    width: 60px; height: 60px; border-radius: 14px;
+    border: 1.5px dashed #2a2d34;
+    background: rgba(255,255,255,0.01);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; color: #2e3238; font-size: 22px;
+    font-weight: 300;
+    transition: border-color 0.2s, color 0.2s, background 0.2s;
+    box-shadow: none;
+  }
+  .dr-add-btn-placeholder:hover {
+    border-color: var(--accent); color: var(--accent);
+    background: var(--accent-dim);
+  }
+
+  /* Bottom of remote: add-section bar */
+  .dr-add-section-row {
+    display: flex; gap: 8px; margin-top: 20px;
+    width: 100%; max-width: 360px;
+  }
+
+  /* ── Add Button Modal (bottom sheet) ── */
+  .dr-modal-backdrop {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.75); z-index: 100;
+    align-items: flex-end; justify-content: center;
+  }
+  .dr-modal-backdrop.show { display: flex; }
+  .dr-modal {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 20px 20px 0 0; padding: 20px 18px 36px;
+    width: 100%; max-width: 520px;
+    animation: slideUp 0.22s cubic-bezier(0.34,1.2,0.64,1);
+    max-height: 90vh; overflow-y: auto;
+  }
+  @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  /* drag handle */
+  .dr-modal::before {
+    content: ''; display: block; width: 36px; height: 4px;
+    background: var(--border); border-radius: 2px;
+    margin: 0 auto 16px;
+  }
+  .dr-modal-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 16px;
+  }
+  .dr-modal-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
+  .dr-modal-field label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+  }
+  .dr-modal-field input, .dr-modal-field select {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--r-sm); color: var(--text);
+    font-family: 'Syne', sans-serif; font-size: 13px;
+    padding: 9px 11px; outline: none; transition: border-color 0.2s;
+  }
+  .dr-modal-field input:focus, .dr-modal-field select:focus { border-color: var(--accent); }
+
+  /* Shape picker */
+  .dr-shape-picker { display: flex; gap: 8px; flex-wrap: wrap; }
+  .dr-shape-opt { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; }
+  .dr-shape-opt input { display: none; }
+  .dr-shape-preview {
+    background: var(--surface2); border: 1.5px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 8px; color: var(--muted); font-family: 'JetBrains Mono', monospace;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .dr-shape-opt input:checked + .dr-shape-preview {
+    border-color: var(--accent); background: var(--accent-dim); color: var(--accent);
+  }
+  .dr-sp-square    { width: 38px; height: 38px; border-radius: 8px; }
+  .dr-sp-round     { width: 38px; height: 38px; border-radius: 50%; }
+  .dr-sp-wide      { width: 76px; height: 32px; border-radius: 7px; }
+  .dr-sp-pill-tall { width: 30px; height: 48px; border-radius: 15px; }
+  .dr-sp-pill-wide { width: 60px; height: 28px; border-radius: 14px; }
+  .dr-sp-tiny      { width: 28px; height: 28px; border-radius: 5px; }
+  .dr-sp-nav       { width: 36px; height: 30px; border-radius: 6px; }
+  .dr-sp-big       { width: 44px; height: 44px; border-radius: 50%; }
+  .dr-shape-opt-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8px; color: var(--muted); text-align: center;
+  }
+
+  /* IR code list */
+  .dr-code-list {
+    max-height: 160px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 4px; margin-top: 4px;
+  }
+  .dr-code-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 10px; border-radius: var(--r-sm);
+    background: var(--surface2); cursor: pointer;
+    transition: background 0.1s; border: 1px solid transparent;
+    width: 100%; text-align: left; color: var(--text);
+  }
+  .dr-code-item:hover { background: var(--border); }
+  .dr-code-item.selected { border-color: var(--accent); background: var(--accent-dim); }
+  .dr-code-item .ci-name { font-size: 12px; font-weight: 600; }
+  .dr-code-item .ci-dev  { font-size: 10px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+  .dr-code-none { font-size: 12px; color: var(--muted); padding: 8px 0; }
+
+  /* ── Scenes ── */
+  .scene-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r); margin-bottom: 12px; overflow: hidden;
+  }
+  .scene-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; cursor: pointer;
+  }
+  .scene-head:hover { background: var(--surface2); }
+  .scene-info { display: flex; flex-direction: column; gap: 3px; }
+  .scene-title { font-size: 14px; font-weight: 700; }
+  .scene-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--muted);
+  }
+  .scene-actions { display: flex; gap: 8px; align-items: center; }
+  .scene-run-btn {
+    background: var(--accent); border: none; border-radius: var(--r-sm);
+    color: #111; font-family: 'Syne', sans-serif; font-weight: 700;
+    font-size: 12px; padding: 6px 14px; cursor: pointer;
+    transition: background 0.15s;
+  }
+  .scene-run-btn:hover { background: #f5ff7a; }
+  .scene-run-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .scene-del-btn {
+    background: none; border: none; color: var(--muted); cursor: pointer;
+    font-size: 13px; padding: 4px 6px; border-radius: var(--r-sm);
+    transition: color 0.15s;
+  }
+  .scene-del-btn:hover { color: var(--red); }
+  .scene-steps-preview {
+    border-top: 1px solid var(--border);
+    padding: 10px 16px; display: none;
+  }
+  .scene-steps-preview.open { display: block; }
+  .scene-step-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 5px 0; font-size: 12px;
+  }
+  .scene-step-ico { font-size: 16px; line-height: 1; }
+  .scene-step-name { font-weight: 600; flex: 1; }
+  .scene-step-dev {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--muted);
+  }
+  .scene-step-delay {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--accent);
+  }
+  .scene-progress {
+    height: 3px; background: var(--surface2);
+    border-radius: 2px; margin: 0 16px 10px;
+    overflow: hidden; display: none;
+  }
+  .scene-progress.active { display: block; }
+  .scene-progress-bar {
+    height: 100%; background: var(--accent);
+    border-radius: 2px; width: 0%;
+    transition: width 0.3s linear;
+  }
+
+  /* Scene builder step rows */
+  .builder-step {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--r-sm); padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .builder-step-top {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .builder-step select {
+    flex: 1; background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--r-sm); color: var(--text);
+    font-family: 'Syne', sans-serif; font-size: 12px;
+    padding: 6px 8px; outline: none;
+  }
+  .builder-step select:focus { border-color: var(--accent); }
+  .builder-step-del {
+    background: none; border: none; color: var(--muted);
+    cursor: pointer; font-size: 14px; padding: 4px;
+    border-radius: var(--r-sm); transition: color 0.15s; flex-shrink: 0;
+  }
+  .builder-step-del:hover { color: var(--red); }
+  .builder-delay {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .builder-delay label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--muted); white-space: nowrap;
+  }
+  .builder-delay input {
+    width: 70px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--r-sm); color: var(--text);
+    font-family: 'JetBrains Mono', monospace; font-size: 12px;
+    padding: 5px 8px; outline: none; text-align: right;
+  }
+  .builder-delay input:focus { border-color: var(--accent); }
+  .builder-delay span {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--muted);
+  }
+  .scene-empty {
+    text-align: center; color: var(--muted); font-size: 13px;
+    padding: 28px 16px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r); margin-bottom: 12px;
+  }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed; bottom: 20px; left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 20px; padding: 10px 20px;
+    font-size: 13px; font-weight: 600;
+    transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+    pointer-events: none; white-space: nowrap; z-index: 999;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .toast.ok { border-color: var(--green); color: var(--green); }
+  .toast.err { border-color: var(--red); color: var(--red); }
+  .toast.info { border-color: var(--accent); color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo">IR <em>Remote</em></div>
+  <div class="conn-badge" id="connBadge">
+    <div class="conn-dot"></div>
+    <span id="connLabel">disconnected</span>
+  </div>
+</div>
+
+<!-- Tab Nav -->
+<div class="tab-nav">
+  <button class="tab-btn active" onclick="switchTab('devices')">Devices</button>
+  <button class="tab-btn" onclick="switchTab('remote')">Remote</button>
+  <button class="tab-btn" onclick="switchTab('scenes')">Scenes</button>
+  <button class="tab-btn" onclick="switchTab('learn')">Learn</button>
+  <button class="tab-btn" onclick="switchTab('settings')">Settings</button>
+</div>
+
+<!-- ── Tab: Devices ── -->
+<div class="tab-pane active" id="tab-devices">
+  <div id="deviceList"></div>
+  <div class="panel">
+    <div class="panel-head"><span class="panel-title">Backup</span></div>
+    <div class="panel-body">
+      <div class="io-row">
+        <button class="btn full" onclick="exportCodes()">⬇ Export JSON</button>
+        <button class="btn full" onclick="document.getElementById('importFile').click()">⬆ Import JSON</button>
+        <input type="file" id="importFile" accept=".json" style="display:none" onchange="importCodes(event)">
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Tab: Remote ── -->
+<div class="tab-pane" id="tab-remote">
+  <div class="dr-page">
+
+    <div class="dr-remote-body">
+      <!-- Speaker grille -->
+      <div class="dr-grille">
+        <div class="dr-grille-dot"></div><div class="dr-grille-dot"></div>
+        <div class="dr-grille-dot"></div><div class="dr-grille-dot"></div>
+        <div class="dr-grille-dot"></div><div class="dr-grille-dot"></div>
+        <div class="dr-grille-dot"></div>
+      </div>
+
+      <!-- Sections rendered here -->
+      <div id="drSectionList"></div>
+    </div>
+
+    <!-- Add section — outside the remote body -->
+    <div class="dr-add-section-row">
+      <input id="drNewSectionName" placeholder="New section name (e.g. TV, Fireplace…)"
+        style="flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);font-family:'Syne',sans-serif;font-size:13px;padding:9px 11px;outline:none;transition:border-color 0.2s"
+        onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"
+        onkeydown="if(event.key==='Enter')drAddSection()">
+      <button class="btn primary" onclick="drAddSection()">＋ Section</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- ── Add Button Modal ── -->
+<div class="dr-modal-backdrop" id="drModal" onclick="drModalClose(event)">
+  <div class="dr-modal" onclick="event.stopPropagation()">
+    <div class="dr-modal-title">Add Button</div>
+
+    <div class="dr-modal-field">
+      <label>Button Name</label>
+      <input id="drBtnName" placeholder="e.g. Power, Vol Up, Heat…" oninput="drAutoShape()">
+    </div>
+
+    <div class="dr-modal-field">
+      <label>Shape</label>
+      <div class="dr-shape-picker">
+        <label class="dr-shape-opt"><input type="radio" name="drShape" value="square" checked><div class="dr-shape-preview dr-sp-square">sq</div><span class="dr-shape-opt-label">square</span></label>
+        <label class="dr-shape-opt"><input type="radio" name="drShape" value="round"><div class="dr-shape-preview dr-sp-round">○</div><span class="dr-shape-opt-label">round</span></label>
+        <label class="dr-shape-opt"><input type="radio" name="drShape" value="wide"><div class="dr-shape-preview dr-sp-wide">wide</div><span class="dr-shape-opt-label">wide</span></label>
+        <label class="dr-shape-opt"><input type="radio" name="drShape" value="pill-tall"><div class="dr-shape-preview dr-sp-pill-tall"></div><span class="dr-shape-opt-label">tall</span></label>
+        <label class="dr-shape-opt"><input type="radio" name="drShape" value="pill-wide"><div class="dr-shape-preview dr-sp-pill-wide"></div><span class="dr-shape-opt-label">pill</span></label>
+        <label class="dr-shape-opt"><input type="radio" name="drShape" value="tiny"><div class="dr-shape-preview dr-sp-tiny">xs</div><span class="dr-shape-opt-label">tiny</span></label>
+        <label class="dr-shape-opt"><input type="radio" name="drShape" value="nav"><div class="dr-shape-preview dr-sp-nav">nav</div><span class="dr-shape-opt-label">nav</span></label>
+        <label class="dr-shape-opt"><input type="radio" name="drShape" value="big"><div class="dr-shape-preview dr-sp-big">OK</div><span class="dr-shape-opt-label">big</span></label>
+      </div>
+    </div>
+
+    <div class="dr-modal-field">
+      <label>IR Code</label>
+      <div class="dr-code-list" id="drCodeList"></div>
+    </div>
+
+    <div style="display:flex;gap:8px;margin-top:4px">
+      <button class="btn full" onclick="drModalClose()">Cancel</button>
+      <button class="btn primary full" onclick="drSaveButton()">Add Button</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Tab: Scenes ── -->
+<div class="tab-pane" id="tab-scenes">
+
+  <!-- Scene list -->
+  <div id="sceneList"></div>
+
+  <!-- New scene builder -->
+  <div class="panel" id="sceneBuilderPanel">
+    <div class="panel-head">
+      <span class="panel-title">New Scene</span>
+      <button class="cfg-toggle" id="sceneBuilderToggle" onclick="toggleSceneBuilder()">▸ Create</button>
+    </div>
+    <div id="sceneBuilderBody" style="display:none">
+      <div class="panel-body" style="padding-bottom:8px">
+        <div class="field" style="margin-bottom:12px">
+          <label>Scene Name</label>
+          <input id="sceneNameInput" placeholder="e.g. Movie Night" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);font-family:'Syne',sans-serif;font-size:13px;padding:8px 10px;outline:none;width:100%;transition:border-color 0.2s" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'">
+        </div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Steps</div>
+        <div id="sceneStepList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px"></div>
+        <button class="btn full" onclick="addSceneStep()" style="margin-bottom:10px">＋ Add Step</button>
+        <button class="btn primary full" onclick="saveScene()">Save Scene</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Tab: Learn ── -->
+<div class="tab-pane" id="tab-learn">
+  <div class="panel">
+    <div class="panel-head"><span class="panel-title">Study Mode</span></div>
+    <div class="panel-body">
+      <div class="study-status">
+        <div class="study-pulse" id="studyPulse"></div>
+        <span class="study-text" id="studyText">Ready to learn</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn full" id="studyBtn" onclick="toggleStudy()">Start Learning</button>
+      </div>
+      <div class="capture-box" id="captureBox">
+        <div class="capture-label">✦ Code Captured</div>
+        <div class="capture-hex" id="captureHex"></div>
+        <div class="capture-save" style="flex-direction:column;gap:8px">
+          <div style="display:flex;gap:8px">
+            <input id="captureName" placeholder="Button name (e.g. Power)" style="flex:1">
+            <select id="captureDevice" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);font-family:'Syne',sans-serif;font-size:13px;padding:8px 10px;outline:none;min-width:120px"></select>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn" onclick="testCapture()">Test</button>
+            <button class="btn primary" style="flex:1" onclick="saveCapture()">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Tab: Settings ── -->
+<div class="tab-pane" id="tab-settings">
+  <div class="panel">
+    <div class="panel-head"><span class="panel-title">Configuration</span></div>
+    <div class="panel-body">
+      <div class="cfg-grid">
+        <div class="field full">
+          <label>Tasmota IP Address</label>
+          <input id="tasmotaIp" placeholder="192.168.1.174">
+        </div>
+        <div class="field">
+          <label>MQTT Broker IP</label>
+          <input id="mqttIp" placeholder="192.168.1.x">
+        </div>
+        <div class="field">
+          <label>MQTT Port (WS)</label>
+          <input id="mqttPort" placeholder="1884">
+        </div>
+        <div class="field">
+          <label>MQTT User</label>
+          <input id="mqttUser" placeholder="mqtt">
+        </div>
+        <div class="field">
+          <label>MQTT Password</label>
+          <input id="mqttPass" type="password" placeholder="••••">
+        </div>
+        <div class="field full">
+          <label>Tasmota Topic</label>
+          <input id="tasmotaTopic" placeholder="Irblaster">
+        </div>
+      </div>
+      <button class="btn primary full" onclick="saveAndConnect()">Save & Connect</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── State ──
+let cfg = {
+  tasmotaIp: '', mqttIp: '', mqttPort: '1884',
+  mqttUser: '', mqttPass: '', tasmotaTopic: 'Irblaster'
+};
+let devices = {};
+let studying = false;
+let lastCapture = '';
+let lastRx = '';
+let ignoreUntil = 0; // timestamp — ignore MQTT IR messages until this time
+let mqttClient = null;
+
+// ── Init ──
+function init() {
+  const c = localStorage.getItem('ir_cfg');
+  if (c) cfg = Object.assign(cfg, JSON.parse(c));
+  document.getElementById('tasmotaIp').value = cfg.tasmotaIp;
+  document.getElementById('mqttIp').value = cfg.mqttIp;
+  document.getElementById('mqttPort').value = cfg.mqttPort;
+  document.getElementById('mqttUser').value = cfg.mqttUser;
+  document.getElementById('mqttPass').value = cfg.mqttPass;
+  document.getElementById('tasmotaTopic').value = cfg.tasmotaTopic;
+
+  const d = localStorage.getItem('ir_devices');
+  if (d) devices = JSON.parse(d);
+  renderDevices();
+
+  drLoad();
+  renderRemote();
+  scenesLoad();
+
+  if (cfg.tasmotaIp && cfg.mqttIp) connectMQTT();
+}
+
+function saveAndConnect() {
+  cfg.tasmotaIp = document.getElementById('tasmotaIp').value.trim();
+  cfg.mqttIp = document.getElementById('mqttIp').value.trim();
+  cfg.mqttPort = document.getElementById('mqttPort').value.trim() || '1884';
+  cfg.mqttUser = document.getElementById('mqttUser').value.trim();
+  cfg.mqttPass = document.getElementById('mqttPass').value;
+  cfg.tasmotaTopic = document.getElementById('tasmotaTopic').value.trim() || 'Irblaster';
+  localStorage.setItem('ir_cfg', JSON.stringify(cfg));
+  toggleCfg();
+  connectMQTT();
+}
+
+// ── MQTT ──
+function connectMQTT() {
+  if (mqttClient) mqttClient.end(true);
+  setConn('connecting', 'connecting...');
+
+  const url = `ws://${cfg.mqttIp}:${cfg.mqttPort}`;
+  const opts = {
+    clientId: 'ir_remote_' + Math.random().toString(16).substr(2,6),
+    username: cfg.mqttUser || undefined,
+    password: cfg.mqttPass || undefined,
+    connectTimeout: 5000,
+    reconnectPeriod: 5000,
+  };
+
+  mqttClient = mqtt.connect(url, opts);
+
+  mqttClient.on('connect', () => {
+    setConn('ok', 'connected');
+    const t = cfg.tasmotaTopic;
+    mqttClient.subscribe(`tele/${t}/RESULT`);
+    mqttClient.subscribe(`tele/${t}/SENSOR`);
+    mqttClient.subscribe(`stat/${t}/RESULT`);
+  });
+
+  mqttClient.on('error', () => setConn('err', 'error'));
+  mqttClient.on('offline', () => setConn('err', 'offline'));
+
+  mqttClient.on('message', (topic, payload) => {
+    try {
+      const raw = payload.toString();
+      const data = JSON.parse(raw);
+
+      // Ignore messages that arrive right after we sent a study-toggle command
+      if (Date.now() < ignoreUntil) return;
+
+      // Format 1: Tuya serial IR blaster — per docs, code is in TuyaReceived["2"]["DpIdData"]
+      // Also try the flat DpType0Id2 / DpType0Id7 fields Tasmota sometimes emits
+      const tuya = data.TuyaReceived;
+      if (tuya) {
+        const code =
+          (tuya['2'] && tuya['2'].DpIdData) ||   // documented format
+          (tuya['7'] && tuya['7'].DpIdData) ||
+          tuya.DpType0Id2 ||
+          tuya.DpType0Id7 ||
+          // last resort: any value that looks like raw data (long hex or NAN-prefixed)
+          Object.values(tuya).find(v =>
+            typeof v === 'string' && (v.startsWith('NAN') || /^[0-9A-Fa-f]{20,}$/.test(v))
+          );
+        if (code && studying) { onCodeCaptured(code); return; }
+      }
+
+      // Format 2: Tasmota native IRReceived (e.g. from IRremoteESP8266)
+      if (data.IrReceived) {
+        const ir = data.IrReceived;
+        const code = ir.RawData ||
+          (ir.Protocol && ir.Data ? `${ir.Protocol}:${ir.Data}:${ir.Bits || 32}` : null);
+        if (code && studying) { onCodeCaptured(code); return; }
+      }
+
+      // Format 3: SerialReceived raw hex — must be long enough to be real IR data (>12 bytes)
+      if (data.SerialReceived && studying) {
+        const hex = data.SerialReceived.replace(/\s+/g, '');
+        if (/^[0-9A-Fa-f]{26,}$/.test(hex)) { onCodeCaptured(hex); return; }
+      }
+
+    } catch (e) {
+      // Non-JSON payload — ignore
+    }
+  });
+}
+
+function setConn(state, label) {
+  const badge = document.getElementById('connBadge');
+  badge.className = 'conn-badge ' + (state === 'ok' ? 'ok' : state === 'err' ? 'err' : '');
+  document.getElementById('connLabel').textContent = label;
+}
+
+// ── Tasmota HTTP ──
+async function tasmotaCmd(cmd) {
+  // Try HTTP first; fall back to MQTT publish if CORS blocks it
+  if (cfg.tasmotaIp) {
+    try {
+      const url = `http://${cfg.tasmotaIp}/cm?cmnd=${encodeURIComponent(cmd)}`;
+      const r = await fetch(url);
+      return r.json();
+    } catch(e) {
+      // If CORS/network error, try MQTT
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.publish(`cmnd/${cfg.tasmotaTopic}/Backlog`, cmd);
+        return {};
+      }
+      throw e;
+    }
+  } else if (mqttClient && mqttClient.connected) {
+    mqttClient.publish(`cmnd/${cfg.tasmotaTopic}/Backlog`, cmd);
+    return {};
+  } else {
+    throw new Error('No transport available');
+  }
+}
+
+// ── Study ──
+async function toggleStudy() {
+  if (!cfg.tasmotaIp && !(mqttClient && mqttClient.connected)) {
+    toast('Configure settings first', 'err'); return;
+  }
+  studying = !studying;
+  const pkt = studying
+    ? '55AA000600050104000101 11'
+    : '55AA000600050104000102 12';
+
+  // Ignore any MQTT echo/response for 1.5 s after sending the command
+  ignoreUntil = Date.now() + 1500;
+
+  try {
+    await tasmotaCmd(`SerialSend5 ${pkt}`);
+    updateStudyUI();
+    if (!studying) hideCapture();
+  } catch {
+    studying = !studying;
+    toast('Cannot reach device', 'err');
+  }
+}
+
+function updateStudyUI() {
+  const pulse = document.getElementById('studyPulse');
+  const text = document.getElementById('studyText');
+  const btn = document.getElementById('studyBtn');
+  if (studying) {
+    pulse.className = 'study-pulse active';
+    text.textContent = 'Listening for IR signal...';
+    text.className = 'study-text active';
+    btn.textContent = 'Cancel';
+    btn.className = 'btn danger full';
+  } else {
+    pulse.className = 'study-pulse';
+    text.textContent = 'Ready to learn';
+    text.className = 'study-text';
+    btn.textContent = 'Start Learning';
+    btn.className = 'btn full';
+  }
+}
+
+// ── Protocol ──
+// Per hardware docs:
+//   - Codes are captured on DP2 as raw bytes, reported by Tasmota as TuyaReceived
+//   - To SEND, codes must be wrapped in a DP7 packet (different DP for TX vs RX)
+//   - Packet: 55 AA 00 06 [payload_len_h] [payload_len_l] 07 00 [code_len_h] [code_len_l] [code_bytes] [checksum]
+//   - "NAN" prefix = Tasmota printing a binary blob as Latin-1 text; NAN = 3 garbage bytes, not part of the code
+//   - Short hex codes (like vol up) ARE already full packets from a prior bad capture; extract inner DP payload
+
+function extractCodeBytes(raw) {
+  const s = raw.trim();
+
+  // NAN-prefixed: Tasmota prepends 3 bytes that print as "NAN"; the rest is the DP2 payload as a hex string
+  if (s.startsWith('NAN')) {
+    const rest = s.slice(3);
+    if (/^[0-9A-Fa-f]+$/.test(rest)) {
+      return rest.match(/.{2}/g).map(h => parseInt(h, 16));
+    }
+    // Shouldn't happen, but fall back to Latin-1 char codes
+    return Array.from(rest).map(c => c.charCodeAt(0) & 0xFF);
+  }
+
+  // Pure hex string — could be a full 55AA framed packet (old incorrectly-saved codes)
+  // or a raw DP payload
+  if (/^[0-9A-Fa-f]+$/.test(s)) {
+    const bytes = s.match(/.{2}/g).map(h => parseInt(h, 16));
+    // If it's a full 55AA DP7 packet already, extract inner code bytes (skip 10-byte header, strip checksum)
+    if (bytes[0] === 0x55 && bytes[1] === 0xAA && bytes[3] === 0x06 && bytes[6] === 0x07 && bytes.length > 11) {
+      return bytes.slice(10, bytes.length - 1);
+    }
+    // Otherwise treat as raw DP payload bytes
+    return bytes;
+  }
+
+  // Fallback: raw Latin-1 byte string
+  return Array.from(s).map(c => c.charCodeAt(0) & 0xFF);
+}
+
+function buildDp7Packet(codeBytes) {
+  // DP7 payload structure: [0x07, 0x00, code_len_h, code_len_l, ...codeBytes]
+  const cLenH = (codeBytes.length >> 8) & 0xFF;
+  const cLenL = codeBytes.length & 0xFF;
+  const payload = [0x07, 0x00, cLenH, cLenL, ...codeBytes];
+
+  // Full Tuya serial packet: 55 AA 00 06 payload_len_h payload_len_l [payload] checksum
+  const pLenH = (payload.length >> 8) & 0xFF;
+  const pLenL = payload.length & 0xFF;
+  const pkt = [0x55, 0xAA, 0x00, 0x06, pLenH, pLenL, ...payload];
+  pkt.push(pkt.reduce((s, b) => s + b, 0) & 0xFF);
+
+  return pkt.map(b => b.toString(16).padStart(2, '0').toUpperCase()).join('');
+}
+
+function buildReplayHex(raw) {
+  return buildDp7Packet(extractCodeBytes(raw));
+}
+
+// ── Capture ──
+
+function onCodeCaptured(rxRaw) {
+  studying = false;
+  updateStudyUI();
+  tasmotaCmd('SerialSend5 55AA000600050104000102 12'); // study off
+
+  try {
+    lastCapture = buildReplayHex(rxRaw);
+  } catch(e) {
+    toast('Could not decode captured code', 'err');
+    return;
+  }
+
+  document.getElementById('captureHex').textContent = lastCapture;
+  document.getElementById('captureBox').classList.add('show');
+  document.getElementById('captureName').focus();
+  toast('Code captured!', 'ok');
+}
+
+function hideCapture() {
+  document.getElementById('captureBox').classList.remove('show');
+}
+
+async function testCapture() {
+  if (!lastCapture) return;
+  await sendHex(lastCapture);
+}
+
+function saveCapture() {
+  const name = document.getElementById('captureName').value.trim();
+  if (!name) { document.getElementById('captureName').focus(); return; }
+  if (!lastCapture) return;
+
+  const sel = document.getElementById('captureDevice');
+  let dev = sel.value;
+  if (!dev) {
+    dev = prompt('No devices yet. Enter a device name:') || 'General';
+  }
+  if (!devices[dev]) devices[dev] = {};
+  devices[dev][name] = lastCapture;
+  saveDevices();
+  renderDevices();
+  hideCapture();
+  document.getElementById('captureName').value = '';
+  toast(`"${name}" saved to ${dev}`, 'ok');
+}
+
+// ── Send ──
+async function sendHex(raw) {
+  const hasHttp = !!cfg.tasmotaIp;
+  const hasMqtt = mqttClient && mqttClient.connected;
+  if (!hasHttp && !hasMqtt) { toast('Not connected', 'err'); return; }
+
+  // Decode NAN/base64 codes stored from previous captures
+  let hex = raw;
+  if (!/^[0-9A-Fa-f]+$/.test(raw)) {
+    try { hex = buildReplayHex(raw); } catch(e) { toast('Invalid code', 'err'); return; }
+  }
+
+  try {
+    await tasmotaCmd(`SerialSend5 ${hex}`);
+    toast('Sent ✓', 'ok');
+  } catch(e) {
+    if (e instanceof TypeError) {
+      toast('CORS error — serve from local network or use MQTT', 'err');
+    } else {
+      toast('Send failed', 'err');
+    }
+  }
+}
+
+// ── Icons ──
+const ICONS = {
+  power:'⏻', 'vol up':'🔊', 'volume up':'🔊', 'vol down':'🔉',
+  'volume down':'🔉', mute:'🔇', 'ch up':'⏶', 'ch down':'⏷',
+  play:'▶', pause:'⏸', stop:'⏹', back:'⏮', fwd:'⏭',
+  ok:'✓', up:'↑', down:'↓', left:'←', right:'→',
+  home:'⌂', menu:'☰', fire:'🔥', fireplace:'🔥', fan:'💨',
+  cool:'❄', heat:'♨', light:'💡', tv:'📺', ac:'❄',
+  on:'⏻', off:'⏻'
+};
+function getIcon(n) {
+  const l = n.toLowerCase();
+  for (const [k,v] of Object.entries(ICONS)) if (l.includes(k)) return v;
+  return '●';
+}
+
+// ── Devices ──
+function renderDevices() {
+  const list = document.getElementById('deviceList');
+  list.innerHTML = '';
+
+  // Refresh device dropdown in capture box
+  const sel = document.getElementById('captureDevice');
+  if (sel) {
+    const prev = sel.value;
+    sel.innerHTML = Object.keys(devices).map(d => `<option value="${d}">${d}</option>`).join('');
+    if (prev && devices[prev]) sel.value = prev;
+  }
+
+  // Add device card
+  const addCard = document.createElement('div');
+  addCard.className = 'panel';
+  addCard.innerHTML = `
+    <div class="panel-head">
+      <span class="panel-title">Devices</span>
+      <button class="cfg-toggle" onclick="toggleAddDevice()">▸ Add Device</button>
+    </div>
+    <div class="add-device-row" id="addDevRow">
+      <input id="addDevInput" placeholder="Device name (e.g. TV, Fireplace)">
+      <button class="btn primary" onclick="addDevice()">Add</button>
+    </div>
+  `;
+  list.appendChild(addCard);
+
+  for (const [dname, btns] of Object.entries(devices)) {
+    const count = Object.keys(btns).length;
+    const safeId = 'dev_' + btns2id(dname);
+    const card = document.createElement('div');
+    card.className = 'panel device-section';
+    const headerDiv = document.createElement('div');
+    headerDiv.className = 'device-header';
+    headerDiv.innerHTML = `
+      <span class="device-name">${escHtml(dname)}</span>
+      <div class="device-meta">
+        <span>${count} btn${count!==1?'s':''}</span>
+        <button class="btn" style="padding:3px 8px;font-size:11px">✕</button>
+      </div>
+    `;
+    headerDiv.addEventListener('click', () => toggleDevice(dname));
+    headerDiv.querySelector('.btn').addEventListener('click', (e) => { e.stopPropagation(); deleteDevice(dname); });
+
+    const bodyDiv = document.createElement('div');
+    bodyDiv.id = safeId;
+
+    const grid = document.createElement('div');
+    grid.className = 'btn-grid';
+    grid.id = 'grid_' + btns2id(dname);
+
+    card.appendChild(headerDiv);
+    bodyDiv.appendChild(grid);
+    card.appendChild(bodyDiv);
+    list.appendChild(card);
+
+    if (count === 0) {
+      grid.innerHTML = '<div class="empty-btns">No buttons yet — capture a code above</div>';
+    } else {
+      for (const [bname, code] of Object.entries(btns)) {
+        const btn = document.createElement('button');
+        btn.className = 'ir-btn';
+        btn.innerHTML = `
+          <span class="ico">${getIcon(bname)}</span>
+          <span class="lbl">${escHtml(bname)}</span>
+          <button class="x">✕</button>
+        `;
+        btn.querySelector('.x').addEventListener('click', (e) => deleteBtn(e, dname, bname));
+        btn.addEventListener('click', async () => {
+          btn.classList.add('firing');
+          await sendHex(code);
+          setTimeout(() => btn.classList.remove('firing'), 400);
+        });
+        grid.appendChild(btn);
+      }
+    }
+  }
+}
+
+function btns2id(name) { return name.replace(/[^a-zA-Z0-9]/g, '_'); }
+function escHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function toggleDevice(name) {
+  const el = document.getElementById('dev_' + btns2id(name));
+  if (el) el.style.display = el.style.display === 'none' ? '' : 'none';
+}
+
+function toggleAddDevice() {
+  const row = document.getElementById('addDevRow');
+  row.classList.toggle('show');
+  if (row.classList.contains('show')) document.getElementById('addDevInput').focus();
+}
+
+function addDevice() {
+  const name = document.getElementById('addDevInput').value.trim();
+  if (!name) return;
+  if (!devices[name]) devices[name] = {};
+  saveDevices();
+  renderDevices();
+  document.getElementById('addDevInput').value = '';
+  toast(`"${name}" added`, 'ok');
+}
+
+function deleteDevice(name) {
+  if (!confirm(`Delete device "${name}" and all its buttons?`)) return;
+  delete devices[name];
+  saveDevices();
+  renderDevices();
+}
+
+function deleteBtn(e, dev, btn) {
+  e.stopPropagation();
+  if (!confirm(`Delete "${btn}"?`)) return;
+  delete devices[dev][btn];
+  saveDevices();
+  renderDevices();
+}
+
+function saveDevices() {
+  localStorage.setItem('ir_devices', JSON.stringify(devices));
+}
+
+// ── Import / Export ──
+function exportCodes() {
+  const data = JSON.stringify(devices, null, 2);
+  const blob = new Blob([data], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'ir_codes.json';
+  a.click();
+  toast('Exported', 'ok');
+}
+
+function importCodes(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      const imported = JSON.parse(ev.target.result);
+      // Normalize any NAN/base64 codes to hex at import time
+      for (const dev of Object.values(imported)) {
+        for (const [btn, code] of Object.entries(dev)) {
+          if (!/^[0-9A-Fa-f]+$/.test(code)) {
+            try { dev[btn] = buildReplayHex(code); } catch(e) {}
+          }
+        }
+      }
+      devices = Object.assign(devices, imported);
+      saveDevices();
+      renderDevices();
+      toast('Imported successfully', 'ok');
+    } catch {
+      toast('Invalid JSON file', 'err');
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+// ── Toast ──
+let toastT;
+function toast(msg, type = '') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `toast ${type} show`;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// ── Tabs ──
+function switchTab(name) {
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  const idx = ['devices','remote','scenes','learn','settings'].indexOf(name);
+  document.querySelectorAll('.tab-btn')[idx].classList.add('active');
+  if (name === 'remote') renderRemote();
+  if (name === 'scenes') renderScenes();
+}
+
+// ── Dynamic Remote ──
+// remoteLayout: [ { id, name, collapsed, buttons: [ { id, name, shape, dev, btn } ] } ]
+let remoteLayout = [];
+let drPendingSectionId = null;  // which section we're adding a button to
+let drSelectedCode = null;      // { dev, btn } picked in modal
+let _drIdCounter = 0;
+function drId() { return 'dr' + (++_drIdCounter) + '_' + Date.now(); }
+
+function drLoad() {
+  const s = localStorage.getItem('dr_layout');
+  if (s) { try { remoteLayout = JSON.parse(s); } catch(e) {} }
+}
+function drSave() {
+  localStorage.setItem('dr_layout', JSON.stringify(remoteLayout));
+}
+
+// Shape keyword detection
+const SHAPE_RULES = [
+  [/power|on.?off/i,          'round'],
+  [/vol\s*(up|\+)|volume.up/i,'pill-tall'],
+  [/vol\s*(down|\-)|volume.down/i,'pill-tall'],
+  [/mute|silent/i,            'tiny'],
+  [/ch\s*(up|\+)|channel.up/i,'pill-tall'],
+  [/ch\s*(down|\-)|channel.down/i,'pill-tall'],
+  [/play|pause|stop/i,        'pill-wide'],
+  [/ok|select|enter|confirm/i,'big'],
+  [/up|down|left|right|back|fwd|forward|rewind/i, 'nav'],
+  [/home|menu|input|source/i, 'square'],
+  [/scene|mode|preset/i,      'wide'],
+];
+
+function drGuessShape(name) {
+  for (const [re, shape] of SHAPE_RULES) {
+    if (re.test(name)) return shape;
+  }
+  return 'square';
+}
+
+function drAutoShape() {
+  const name = document.getElementById('drBtnName').value;
+  const shape = drGuessShape(name);
+  const radio = document.querySelector(`input[name="drShape"][value="${shape}"]`);
+  if (radio) radio.checked = true;
+}
+
+// ── Section management ──
+function drAddSection() {
+  const inp = document.getElementById('drNewSectionName');
+  const name = inp.value.trim();
+  if (!name) { inp.focus(); return; }
+  remoteLayout.push({ id: drId(), name, collapsed: false, buttons: [] });
+  drSave();
+  inp.value = '';
+  renderRemote();
+}
+
+function drDeleteSection(sectionId) {
+  const sec = remoteLayout.find(s => s.id === sectionId);
+  if (!sec) return;
+  if (!confirm(`Delete section "${sec.name}" and all its buttons?`)) return;
+  remoteLayout = remoteLayout.filter(s => s.id !== sectionId);
+  drSave();
+  renderRemote();
+}
+
+function drToggleCollapse(sectionId) {
+  const sec = remoteLayout.find(s => s.id === sectionId);
+  if (sec) { sec.collapsed = !sec.collapsed; drSave(); renderRemote(); }
+}
+
+// ── Modal ──
+function drOpenModal(sectionId) {
+  drPendingSectionId = sectionId;
+  drSelectedCode = null;
+  document.getElementById('drBtnName').value = '';
+  document.querySelector('input[name="drShape"][value="square"]').checked = true;
+  // Populate code list
+  const list = document.getElementById('drCodeList');
+  list.innerHTML = '';
+  let any = false;
+  for (const [dname, btns] of Object.entries(devices)) {
+    for (const bname of Object.keys(btns)) {
+      any = true;
+      const item = document.createElement('button');
+      item.className = 'dr-code-item';
+      item.innerHTML = `<span class="ci-name">${escHtml(bname)}</span><span class="ci-dev">${escHtml(dname)}</span>`;
+      item.addEventListener('click', () => {
+        document.querySelectorAll('.dr-code-item').forEach(i => i.classList.remove('selected'));
+        item.classList.add('selected');
+        drSelectedCode = { dev: dname, btn: bname };
+        // Auto-fill name if empty
+        const nameInp = document.getElementById('drBtnName');
+        if (!nameInp.value.trim()) {
+          nameInp.value = bname;
+          drAutoShape();
+        }
+      });
+      list.appendChild(item);
+    }
+  }
+  if (!any) {
+    list.innerHTML = '<div class="dr-code-none">No saved IR codes — learn some in the Learn tab first.</div>';
+  }
+  document.getElementById('drModal').classList.add('show');
+  setTimeout(() => document.getElementById('drBtnName').focus(), 100);
+}
+
+function drModalClose(e) {
+  if (e && e.target !== document.getElementById('drModal')) return;
+  document.getElementById('drModal').classList.remove('show');
+  drPendingSectionId = null;
+  drSelectedCode = null;
+}
+
+function drSaveButton() {
+  const name = document.getElementById('drBtnName').value.trim();
+  if (!name) { document.getElementById('drBtnName').focus(); toast('Enter a button name', 'err'); return; }
+  if (!drSelectedCode) { toast('Pick an IR code', 'err'); return; }
+  const shape = document.querySelector('input[name="drShape"]:checked').value;
+  const sec = remoteLayout.find(s => s.id === drPendingSectionId);
+  if (!sec) return;
+  sec.buttons.push({ id: drId(), name, shape, dev: drSelectedCode.dev, btn: drSelectedCode.btn });
+  drSave();
+  renderRemote();
+  document.getElementById('drModal').classList.remove('show');
+  toast(`"${name}" added`, 'ok');
+}
+
+function drDeleteButton(sectionId, btnId) {
+  const sec = remoteLayout.find(s => s.id === sectionId);
+  if (!sec) return;
+  sec.buttons = sec.buttons.filter(b => b.id !== btnId);
+  drSave();
+  renderRemote();
+}
+
+function drFireButton(sectionId, btnId) {
+  const sec = remoteLayout.find(s => s.id === sectionId);
+  if (!sec) return;
+  const btn = sec.buttons.find(b => b.id === btnId);
+  if (!btn) return;
+  const code = devices[btn.dev] && devices[btn.dev][btn.btn];
+  if (!code) { toast('Code not found — device may have changed', 'err'); return; }
+  const el = document.getElementById('drb_' + btnId);
+  if (el) { el.classList.add('firing'); setTimeout(() => el.classList.remove('firing'), 350); }
+  sendHex(code);
+}
+
+// ── Render ──
+function renderRemote() {
+  const list = document.getElementById('drSectionList');
+  list.innerHTML = '';
+
+  if (!remoteLayout.length) {
+    list.innerHTML = `
+      <div class="dr-empty-state">
+        <div class="dr-empty-icon">◻</div>
+        <h3>Remote is empty</h3>
+        <p>Add a section below, then<br>tap + to build it up.</p>
+      </div>`;
+    return;
+  }
+
+  remoteLayout.forEach((sec, secIdx) => {
+    const card = document.createElement('div');
+    card.className = 'dr-section' + (sec.collapsed ? ' collapsed' : '');
+    card.id = 'drsec_' + sec.id;
+
+    // Etched divider between sections (not before first)
+    const dividerHtml = secIdx > 0 ? '<div class="dr-section-divider"></div>' : '';
+
+    card.innerHTML = `
+      ${dividerHtml}
+      <div class="dr-section-head" onclick="drToggleCollapse('${sec.id}')">
+        <span class="dr-section-chevron">▾</span>
+        <span class="dr-section-label">${escHtml(sec.name)}</span>
+        <button class="dr-section-del" onclick="event.stopPropagation();drDeleteSection('${sec.id}')">✕</button>
+      </div>
+      <div class="dr-section-body">
+        <div class="dr-btn-grid" id="drgrid_${sec.id}"></div>
+      </div>
+    `;
+    list.appendChild(card);
+
+    const grid = card.querySelector('.dr-btn-grid');
+    for (const btn of sec.buttons) {
+      const b = document.createElement('button');
+      b.className = `dr-btn shape-${btn.shape}`;
+      b.id = 'drb_' + btn.id;
+      b.innerHTML = `
+        <span class="dr-lbl">${escHtml(btn.name)}</span>
+        <button class="dr-del" onclick="event.stopPropagation();drDeleteButton('${sec.id}','${btn.id}')">✕</button>
+      `;
+      b.addEventListener('click', () => drFireButton(sec.id, btn.id));
+      grid.appendChild(b);
+    }
+
+    // Add placeholder
+    const addPlaceholder = document.createElement('button');
+    addPlaceholder.className = 'dr-add-btn-placeholder';
+    addPlaceholder.textContent = '+';
+    addPlaceholder.title = 'Add button';
+    addPlaceholder.addEventListener('click', () => drOpenModal(sec.id));
+    grid.appendChild(addPlaceholder);
+  });
+}
+
+// ── Scenes ──
+let scenes = {};         // { sceneName: [ { dev, btn, delay }, ... ] }
+let sceneStepCount = 0;
+let sceneRunning = false;
+
+function scenesLoad() {
+  const s = localStorage.getItem('ir_scenes');
+  if (s) scenes = JSON.parse(s);
+}
+
+function scenesSave() {
+  localStorage.setItem('ir_scenes', JSON.stringify(scenes));
+}
+
+function toggleSceneBuilder() {
+  const body = document.getElementById('sceneBuilderBody');
+  const toggle = document.getElementById('sceneBuilderToggle');
+  const open = body.style.display === 'none';
+  body.style.display = open ? '' : 'none';
+  toggle.textContent = open ? '▾ Create' : '▸ Create';
+  if (open) {
+    document.getElementById('sceneNameInput').focus();
+    // reset builder
+    sceneStepCount = 0;
+    document.getElementById('sceneStepList').innerHTML = '';
+    document.getElementById('sceneNameInput').value = '';
+    addSceneStep(); // start with one blank step
+  }
+}
+
+function allButtons() {
+  // Returns flat list: [{dev, btn, code, label}]
+  const out = [];
+  for (const [dev, btns] of Object.entries(devices)) {
+    for (const [btn, code] of Object.entries(btns)) {
+      out.push({ dev, btn, code, label: `${btn} — ${dev}` });
+    }
+  }
+  return out;
+}
+
+function addSceneStep() {
+  const list = document.getElementById('sceneStepList');
+  const idx = sceneStepCount++;
+  const row = document.createElement('div');
+  row.className = 'builder-step';
+  row.id = `bstep_${idx}`;
+
+  const btns = allButtons();
+  const opts = btns.length
+    ? btns.map((b,i) => `<option value="${i}">${escHtml(b.label)}</option>`).join('')
+    : '<option value="">— No saved codes —</option>';
+
+  row.innerHTML = `
+    <div class="builder-step-top">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted);flex-shrink:0">${idx + 1}</span>
+      <select id="bstep_sel_${idx}">${opts}</select>
+      <button class="builder-step-del" onclick="removeSceneStep('bstep_${idx}')">✕</button>
+    </div>
+    <div class="builder-delay">
+      <label>Delay after</label>
+      <input id="bstep_delay_${idx}" type="number" min="0" max="60000" value="500">
+      <span>ms</span>
+    </div>
+  `;
+  list.appendChild(row);
+}
+
+function removeSceneStep(id) {
+  const el = document.getElementById(id);
+  if (el) el.remove();
+}
+
+function saveScene() {
+  const name = document.getElementById('sceneNameInput').value.trim();
+  if (!name) { document.getElementById('sceneNameInput').focus(); toast('Enter a scene name', 'err'); return; }
+
+  const btns = allButtons();
+  const stepEls = document.querySelectorAll('#sceneStepList .builder-step');
+  if (!stepEls.length) { toast('Add at least one step', 'err'); return; }
+
+  const steps = [];
+  for (const row of stepEls) {
+    const sel = row.querySelector('select');
+    const delayEl = row.querySelector('input[type=number]');
+    const idx = parseInt(sel.value);
+    if (isNaN(idx) || !btns[idx]) { toast('Pick a button for every step', 'err'); return; }
+    steps.push({
+      dev: btns[idx].dev,
+      btn: btns[idx].btn,
+      delay: parseInt(delayEl.value) || 500
+    });
+  }
+
+  scenes[name] = steps;
+  scenesSave();
+  renderScenes();
+  toggleSceneBuilder(); // close builder
+  toast(`Scene "${name}" saved`, 'ok');
+}
+
+function deleteScene(name) {
+  if (!confirm(`Delete scene "${name}"?`)) return;
+  delete scenes[name];
+  scenesSave();
+  renderScenes();
+}
+
+async function runScene(name) {
+  if (sceneRunning) { toast('A scene is already running', 'err'); return; }
+  const steps = scenes[name];
+  if (!steps || !steps.length) return;
+
+  const hasHttp = !!cfg.tasmotaIp;
+  const hasMqtt = mqttClient && mqttClient.connected;
+  if (!hasHttp && !hasMqtt) { toast('Not connected', 'err'); return; }
+
+  sceneRunning = true;
+
+  // Disable all run buttons
+  document.querySelectorAll('.scene-run-btn').forEach(b => b.disabled = true);
+
+  // Show progress bar for this scene
+  const progWrap = document.getElementById(`scene_prog_${CSS.escape(name)}`);
+  const progBar = document.getElementById(`scene_progbar_${CSS.escape(name)}`);
+  if (progWrap) { progWrap.classList.add('active'); progBar.style.width = '0%'; }
+
+  const totalSteps = steps.length;
+  for (let i = 0; i < totalSteps; i++) {
+    const step = steps[i];
+    const code = devices[step.dev] && devices[step.dev][step.btn];
+    if (code) {
+      await sendHexSilent(code);
+    }
+    // Update progress
+    if (progBar) progBar.style.width = `${((i + 1) / totalSteps) * 100}%`;
+    // Wait delay (skip wait after last step)
+    if (i < totalSteps - 1) await sleep(step.delay);
+  }
+
+  await sleep(400);
+  if (progWrap) { progWrap.classList.remove('active'); if (progBar) progBar.style.width = '0%'; }
+
+  sceneRunning = false;
+  document.querySelectorAll('.scene-run-btn').forEach(b => b.disabled = false);
+  toast(`Scene "${name}" done`, 'ok');
+}
+
+async function sendHexSilent(raw) {
+  let hex = raw;
+  if (!/^[0-9A-Fa-f]+$/.test(raw)) {
+    try { hex = buildReplayHex(raw); } catch(e) { return; }
+  }
+  try { await tasmotaCmd(`SerialSend5 ${hex}`); } catch(e) {}
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function renderScenes() {
+  const list = document.getElementById('sceneList');
+  list.innerHTML = '';
+
+  const names = Object.keys(scenes);
+  if (!names.length) {
+    list.innerHTML = '<div class="scene-empty">No scenes yet.<br>Create one below to fire a sequence of IR codes.</div>';
+    return;
+  }
+
+  for (const name of names) {
+    const steps = scenes[name];
+    const safeId = CSS.escape(name);
+    const totalDelay = steps.reduce((s, st) => s + (st.delay || 0), 0);
+    const card = document.createElement('div');
+    card.className = 'scene-card';
+
+    const stepsHtml = steps.map((st, i) => `
+      <div class="scene-step-row">
+        <span class="scene-step-ico">${getIcon(st.btn)}</span>
+        <span class="scene-step-name">${escHtml(st.btn)}</span>
+        <span class="scene-step-dev">${escHtml(st.dev)}</span>
+        ${i < steps.length - 1 ? `<span class="scene-step-delay">+${st.delay}ms</span>` : ''}
+      </div>
+    `).join('');
+
+    card.innerHTML = `
+      <div class="scene-head" onclick="toggleScenePreview('${escHtml(name)}')">
+        <div class="scene-info">
+          <span class="scene-title">${escHtml(name)}</span>
+          <span class="scene-meta">${steps.length} step${steps.length !== 1 ? 's' : ''} · ~${totalDelay}ms total delay</span>
+        </div>
+        <div class="scene-actions">
+          <button class="scene-run-btn" onclick="event.stopPropagation();runScene('${escHtml(name)}')">▶ Run</button>
+          <button class="scene-del-btn" onclick="event.stopPropagation();deleteScene('${escHtml(name)}')">✕</button>
+        </div>
+      </div>
+      <div class="scene-progress" id="scene_prog_${escHtml(name)}">
+        <div class="scene-progress-bar" id="scene_progbar_${escHtml(name)}"></div>
+      </div>
+      <div class="scene-steps-preview" id="sceneprev_${escHtml(name)}">
+        ${stepsHtml}
+      </div>
+    `;
+    list.appendChild(card);
+  }
+}
+
+function toggleScenePreview(name) {
+  const el = document.getElementById(`sceneprev_${name}`);
+  if (el) el.classList.toggle('open');
+}
+
+init();
+</script>
+</body>
+</html>
